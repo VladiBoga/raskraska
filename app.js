@@ -109,7 +109,7 @@
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
   function renderHome() {
-    $('groups').innerHTML = GROUPS.map((g) => {
+    $('groups').innerHTML = (window.LOGIC ? window.LOGIC.tile() : '') + GROUPS.map((g) => {
       const first = PICS.find((p) => p.g === g.id);
       const n = PICS.filter((p) => p.g === g.id).length;
       return `<button class="tile group" style="--g:${g.color}" data-g="${g.id}"><div class="pic"><img alt="" src="${svgUrl(first, 400, 300)}"><span class="count">${n}</span></div><div class="name">${esc(g.name)}</div></button>`;
@@ -118,7 +118,7 @@
     document.body.style.setProperty('--bg', '#2fb36a');
   }
   $('groups').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-g]'); if (b) location.hash = 'g-' + b.dataset.g;
+    const b = e.target.closest('[data-g]'); if (b) location.hash = b.dataset.g === 'logic' ? 'logic' : 'g-' + b.dataset.g;
   });
 
   async function renderGroup(gid) {
@@ -595,20 +595,46 @@
   };
   $('savedOk').onclick = () => $('savedBox').classList.remove('on');
 
-  /* ---------- На весь экран ---------- */
-  function fullscreen() {
+  /* ---------- Полный экран: держится, пока не нажмёшь кнопку снова ---------- */
+  let wantFS = false, fsAtDown = false;
+  try { wantFS = localStorage.getItem('rk:fs') === '1'; } catch (e) {}
+  const isFS = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  try { if (matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches) document.body.classList.add('pwa'); } catch (e) {}
+  function enterFS() {
+    const el = document.documentElement;
     try {
-      if (document.fullscreenElement) document.exitFullscreen();
-      else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+      const r = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : el.webkitRequestFullscreen && el.webkitRequestFullscreen();
+      if (r && r.catch) r.catch(() => {});
     } catch (e) {}
   }
-  $('fsBtn1').onclick = fullscreen; $('fsBtn2').onclick = fullscreen;
+  function setWant(v) {
+    wantFS = v;
+    try { localStorage.setItem('rk:fs', v ? '1' : '0'); } catch (e) {}
+    document.body.classList.toggle('fs-on', v);
+  }
+  document.body.classList.toggle('fs-on', wantFS);
+  document.addEventListener('pointerdown', () => { fsAtDown = isFS(); }, true);
+  // Любое нажатие возвращает полный экран, если его включили кнопкой
+  const reenter = (e) => {
+    if (!wantFS || isFS() || (e.target.closest && e.target.closest('.fsb'))) return;
+    enterFS();
+  };
+  for (const ev of ['pointerup', 'touchend', 'click', 'keydown']) document.addEventListener(ev, reenter, true);
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.fsb')) return;
+    if (fsAtDown || wantFS && isFS()) {
+      setWant(false);
+      try { if (isFS()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (err) {}
+    } else { setWant(true); enterFS(); }
+  });
   document.addEventListener('fullscreenchange', () => setTimeout(() => { if ($('paint').classList.contains('on')) fitSheet(); }, 200));
 
   /* ---------- Переходы ---------- */
   function route() {
     const h = location.hash.slice(1);
     if (st.pic && !h.startsWith('p-')) { saveNow(); st.pic = null; }
+    const L = window.LOGIC;
+    if (L && L.route(h)) return;
     if (h.startsWith('g-')) renderGroup(h.slice(2));
     else if (h.startsWith('p-')) openPic(h.slice(2));
     else renderHome();
